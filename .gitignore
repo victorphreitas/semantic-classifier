@@ -1,0 +1,41 @@
+# ─── ML Models ────────────────────────────────────────────────────────────────
+# Downloaded sentence-transformer model (large binary — re-download on deploy)
+backend/all-MiniLM-L6-v2/
+# Runtime model cache produced by the engine
+backend/model_cache_semantic/
+
+# ─── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+backend/venv/
+
+# ─── Logs ─────────────────────────────────────────────────────────────────────
+*.log
+
+# ─── Data & Temp ──────────────────────────────────────────────────────────────
+# User-uploaded data files (may contain PII / sensitive business data)
+backend/data/
+backend/temp/
+
+# ─── Frontend ─────────────────────────────────────────────────────────────────
+frontend/node_modules/
+frontend/dist/
+
+# ─── Environment & Secrets ────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ─── Claude Code memory ───────────────────────────────────────────────────────
+memory/
+
+# ─── OS / Editor ──────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
