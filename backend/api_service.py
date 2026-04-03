@@ -32,6 +32,30 @@ from core_engine import (
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
+# Risk Tier mapping — executive stratification of known telco categories.
+# Any category not listed here defaults to "Standard Inquiry".
+# ---------------------------------------------------------------------------
+RISK_MAPPING: dict[str, str] = {
+    # Critical Churn Risk
+    "Quebra de Fidelização":                                              "Critical Churn Risk",
+    "Multa por Quebra de Fidelização":                                    "Critical Churn Risk",
+    "Churn Pré Pago":                                                     "Critical Churn Risk",
+    "Cancelamento":                                                       "Critical Churn Risk",
+    # Revenue Risk
+    "Inadimplência":                                                      "Revenue Risk",
+    "Sem registro de Pgto e/ou Bloqueio/Cancelamento por Inadimplência":  "Revenue Risk",
+    "Price Up":                                                           "Revenue Risk",
+    "Contestação de Fatura":                                              "Revenue Risk",
+    "Desconhece/discorda mecânica da oferta":                             "Revenue Risk",
+    # CX Friction
+    "Recebimento de Ligações/Mensagens Publicitárias":                    "CX Friction",
+    "Outbound":                                                           "CX Friction",
+    "GRE":                                                                "CX Friction",
+    "CRC":                                                                "CX Friction",
+    "Falha de Rede mapeada com QA":                                       "CX Friction",
+}
+
+# ---------------------------------------------------------------------------
 # Paths — resolved relative to this file so the server can be invoked from
 # any working directory.
 # ---------------------------------------------------------------------------
@@ -148,8 +172,34 @@ def process_file_in_memory(file_bytes: bytes) -> dict:
     medium_count = sum(1 for s in scores if 0.70 <= s < 0.80)
     low_count    = sum(1 for s in scores if s < 0.70)
 
-    automation_rate = round(high_count   / total_records, 4) if total_records else 0.0
-    exception_rate  = round(low_count    / total_records, 4) if total_records else 0.0
+    # Automation = high + medium (both are correctly classified; only low needs review)
+    automated_count = high_count + medium_count
+    automation_rate = round(automated_count / total_records, 4) if total_records else 0.0
+    exception_rate  = round(low_count       / total_records, 4) if total_records else 0.0
+
+    # ------------------------------------------------------------------
+    # 6b. ROI — estimated manual-review hours eliminated
+    #     Assumption: 3 minutes of manual work saved per automated ticket
+    # ------------------------------------------------------------------
+    hours_saved = round((automated_count * 3) / 60, 1)
+
+    # ------------------------------------------------------------------
+    # 6c. Risk stratification — map each category to an executive risk tier
+    # ------------------------------------------------------------------
+    categories = [r[COLUNA_CLASSIFICACAO_NOVA] for r in results]
+    risk_tiers = [RISK_MAPPING.get(cat, "Standard Inquiry") for cat in categories]
+
+    df.loc[df_valid.index, "Risk_Tier"] = risk_tiers
+
+    from collections import Counter
+    risk_counts = Counter(risk_tiers)
+    # Fixed display order for the executive chart
+    tier_order = ["Critical Churn Risk", "Revenue Risk", "CX Friction", "Standard Inquiry"]
+    risk_distribution = [
+        {"tier": tier, "count": risk_counts.get(tier, 0)}
+        for tier in tier_order
+        if risk_counts.get(tier, 0) > 0
+    ]
 
     # ------------------------------------------------------------------
     # 7. Top 10 categories
@@ -188,12 +238,14 @@ def process_file_in_memory(file_bytes: bytes) -> dict:
         "total_records":           total_records,
         "automation_rate":         automation_rate,
         "exception_rate":          exception_rate,
+        "hours_saved":             hours_saved,
         "top_categories":          top_categories,
         "confidence_distribution": {
             "high":   high_count,
             "medium": medium_count,
             "low":    low_count,
         },
+        "risk_distribution":       risk_distribution,
         "preview":                 preview,
         "df_classified":           df,   # stripped before JSON response in main.py
     }

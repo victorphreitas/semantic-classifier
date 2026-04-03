@@ -1,12 +1,13 @@
 @import "tailwindcss";
 
-/* Base application styles */
+/* Class-based dark mode — toggled by adding .dark to <html> */
+@custom-variant dark (&:where(.dark, .dark *));
+
 body {
   margin: 0;
-  background-color: #0f172a;
-  color: #f1f5f9;
   font-family: system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 #root {
