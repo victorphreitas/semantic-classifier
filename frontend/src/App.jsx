@@ -10,6 +10,7 @@ import UploadZone from './components/UploadZone'
 import KPICards from './components/KPICards'
 import Charts from './components/Charts'
 import DataTable from './components/DataTable'
+import ExecutiveWarRoom from './components/ExecutiveWarRoom'
 
 export default function App() {
   const [appState, setAppState] = useState('idle')      // idle | uploading | processing | complete | error
@@ -87,6 +88,8 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-6 py-10 space-y-8">
           <KPICards dashboardData={dashboardData} />
           <Charts dashboardData={dashboardData} isDarkMode={isDarkMode} />
+
+          <ExecutiveWarRoom dashboardData={dashboardData} />
 
           <div className="flex justify-end">
             <a

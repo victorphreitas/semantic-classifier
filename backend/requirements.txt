@@ -16,3 +16,7 @@ joblib==1.4.2                 # FAISS cache serialization
 
 # Text preprocessing — core_engine.py
 Unidecode==1.3.8              # used in SemanticPreprocessor (unidecode import)
+
+# LLM — Executive War Room (Module 5)
+openai>=1.30.0
+python-dotenv>=1.0.0

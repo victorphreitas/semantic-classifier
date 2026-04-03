@@ -1,0 +1,13 @@
+# Environment — never commit secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+
+# Model cache — large binary, rebuild from source
+model_cache_semantic/
+
+# Temp processed files
+temp/*.xlsx

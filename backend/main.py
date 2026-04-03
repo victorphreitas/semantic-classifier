@@ -1,12 +1,41 @@
 import os
 import uuid
+import json
 from contextlib import asynccontextmanager
+
+from dotenv import load_dotenv
+load_dotenv()  # reads backend/.env before any other import touches os.environ
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from openai import OpenAI, AuthenticationError, APIConnectionError
 
 from api_service import init_ml_engine, process_file_in_memory
+
+# ---------------------------------------------------------------------------
+# OpenAI client — reads OPENAI_API_KEY from environment (loaded by dotenv above)
+# ---------------------------------------------------------------------------
+_openai_client = OpenAI()
+
+_BRIEFING_SYSTEM_PROMPT = (
+    "You are a Multi-Agent AI C-Suite for a major Telecom. "
+    "You are analyzing today's complaint data. "
+    "Agent 1 is the Chief Retention Officer (Focus: stopping churn). "
+    "Agent 2 is the VP of Network Engineering (Focus: technical root causes). "
+    "Agent 3 is the Director of Finance (Focus: Anatel fines, revenue leaks). "
+    "Based on the provided data, output a JSON object with exactly three keys: "
+    "'retention_strategy', 'engineering_strategy', and 'finance_strategy'. "
+    "Each must be a highly specific, 2-sentence actionable directive."
+)
+
+class BriefingRequest(BaseModel):
+    total_records: int
+    automation_rate: float
+    risk_distribution: list   # [{tier: str, count: int}, ...] — matches api_service output
+    top_categories: list      # [{category: str, count: int}, ...]
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -74,6 +103,54 @@ async def analyze(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Processing error: {str(exc)}")
+
+# ---------------------------------------------------------------------------
+# POST /api/generate-briefing
+# ---------------------------------------------------------------------------
+@app.post("/api/generate-briefing")
+async def generate_briefing(req: BriefingRequest):
+    api_key = os.environ.get("OPENAI_API_KEY", "")
+    if not api_key or api_key == "your_key_here":
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "AI Strategy Board unavailable: OPENAI_API_KEY is not configured. "
+                "Add your key to backend/.env and restart the server."
+            ),
+        )
+
+    try:
+        user_content = (
+            f"Total complaint records analyzed: {req.total_records}\n"
+            f"Automation rate (AI confidence ≥ 0.80): {req.automation_rate:.1%}\n"
+            f"Risk distribution: {req.risk_distribution}\n"
+            f"Top complaint categories: {req.top_categories}"
+        )
+        response = _openai_client.chat.completions.create(
+            model="gpt-4o-mini",
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": _BRIEFING_SYSTEM_PROMPT},
+                {"role": "user", "content": user_content},
+            ],
+        )
+        return json.loads(response.choices[0].message.content)
+
+    except AuthenticationError:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "AI Strategy Board unavailable: OPENAI_API_KEY is invalid or expired. "
+                "Update your key in backend/.env and restart the server."
+            ),
+        )
+    except APIConnectionError:
+        raise HTTPException(
+            status_code=500,
+            detail="AI Strategy Board unavailable: could not reach OpenAI API. Check your network connection.",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"AI Strategy Board error: {str(exc)}")
 
 # ---------------------------------------------------------------------------
 # GET /api/download/{token}
