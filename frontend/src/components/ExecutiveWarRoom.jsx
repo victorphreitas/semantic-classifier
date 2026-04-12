@@ -68,7 +68,7 @@ export default function ExecutiveWarRoom({ dashboardData }) {
         risk_distribution: dashboardData.risk_distribution,
         top_categories: dashboardData.top_categories,
       }
-      const { data } = await axios.post('http://localhost:8000/api/generate-briefing', payload)
+      const { data } = await axios.post('/api/generate-briefing', payload)
       setBriefing(data)
       setStatus('success')
     } catch (err) {

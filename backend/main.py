@@ -48,6 +48,7 @@ TEMP_DIR = os.path.join(_BACKEND_DIR, "temp")
 # ---------------------------------------------------------------------------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    os.makedirs(TEMP_DIR, exist_ok=True)
     init_ml_engine()
     yield
 

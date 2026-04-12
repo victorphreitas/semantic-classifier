@@ -132,7 +132,10 @@ def process_file_in_memory(file_bytes: bytes) -> dict:
     # ------------------------------------------------------------------
     # 1. Read bytes → DataFrame
     # ------------------------------------------------------------------
-    df = pd.read_excel(io.BytesIO(file_bytes))
+    try:
+        df = pd.read_excel(io.BytesIO(file_bytes))
+    except Exception:
+        df = pd.read_csv(io.BytesIO(file_bytes))
 
     # ------------------------------------------------------------------
     # 2. Column validation

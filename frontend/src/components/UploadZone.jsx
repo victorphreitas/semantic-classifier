@@ -32,7 +32,7 @@ export default function UploadZone({ onUpload, isLoading }) {
 
   if (isLoading) {
     return (
-      <div className="min-h-[calc(100vh-56px)] flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center">
         <div className="text-center space-y-6 px-4">
           {/* Pulsing glow ring */}
           <div className="relative mx-auto h-20 w-20">
@@ -66,17 +66,17 @@ export default function UploadZone({ onUpload, isLoading }) {
   }
 
   return (
-    <div className="min-h-[calc(100vh-56px)] flex items-center justify-center p-6">
+    <div className="min-h-screen flex items-center justify-center p-6">
       <div className="w-full max-w-xl">
         <div className="mb-10 text-center">
           <div className="inline-flex items-center justify-center h-12 w-12 rounded-xl bg-indigo-100 dark:bg-indigo-950 mb-4">
             <FileSpreadsheet className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-            Semantic AI Insights
+            New Analysis
           </h1>
           <p className="text-slate-500 dark:text-slate-400 mt-2 text-sm">
-            Upload unstructured data to generate semantic insights.
+            Upload a complaint file to classify and generate insights.
           </p>
         </div>
 
