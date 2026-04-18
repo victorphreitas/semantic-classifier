@@ -2,21 +2,31 @@
 api_service.py — Engine Wrapper
 
 This module is the ONLY bridge between FastAPI (main.py) and the ML pipeline
-(core_engine.py). It owns two responsibilities:
+(core_engine.py). It owns three responsibilities:
 
-  1. init_ml_engine()         — warm up the classifier once at server startup
-  2. process_file_in_memory() — stateless, read-only classification of an
-                                uploaded file; NEVER writes back to the
-                                training base or cache.
+  1. init_ml_engine()           — warm up the classifier once at server startup
+  2. process_file_in_memory()   — stateless, read-only classification of an
+                                  uploaded file; NEVER writes back to the
+                                  training base or cache.
+  3. process_texts_in_memory()  — classify a list of strings directly (used by
+                                  the webhook ingest endpoint); same validation
+                                  and persistence path as (2).
 
 GUARDRAILS (enforced here, not in core_engine.py):
   - add_to_base_batch(), add_to_base(), save_cache() are NEVER called.
   - core_engine.py is imported but never modified.
+
+PERSISTENCE HOOK:
+  When tenant_id is provided, persist_classified_dataframe() is called after
+  classify_batch() results are written to the DataFrame and before KPI
+  aggregation.  Persistence failures are logged and swallowed — the caller
+  always receives the full JSON response regardless.
 """
 
 import io
 import os
 import logging
+import uuid
 
 import pandas as pd
 
@@ -102,13 +112,24 @@ def init_ml_engine() -> None:
     logger.info("ML engine ready (index built and cached).")
 
 
-def process_file_in_memory(file_bytes: bytes) -> dict:
+def process_file_in_memory(
+    file_bytes: bytes,
+    tenant_id: str | None = None,
+    source_id: str | None = None,
+    file_token: str | None = None,
+) -> dict:
     """
     Classify an uploaded file entirely in memory.  Read-only against the
     knowledge base — no writes to disk, no cache updates, no base expansion.
 
     Args:
-        file_bytes: Raw bytes of the uploaded .xlsx (or .csv) file.
+        file_bytes:  Raw bytes of the uploaded .xlsx (or .csv) file.
+        tenant_id:   Optional tenant UUID string. When present, results are
+                     persisted to the database via persist_classified_dataframe().
+        source_id:   Optional source UUID string (linked to the Source record).
+        file_token:  Idempotency token for this upload. Generated internally if
+                     not supplied; caller can pass the download token to link
+                     download and persistence under the same token.
 
     Returns:
         A dict containing:
@@ -165,6 +186,28 @@ def process_file_in_memory(file_bytes: bytes) -> dict:
     df.loc[df_valid.index, COLUNA_CLASSIFICACAO_NOVA] = [r[COLUNA_CLASSIFICACAO_NOVA] for r in results]
     df.loc[df_valid.index, COLUNA_SCORE_NOVA]         = [r[COLUNA_SCORE_NOVA]         for r in results]
     df.loc[df_valid.index, COLUNA_OBSERVACAO_REF]     = [r[COLUNA_OBSERVACAO_REF]     for r in results]
+
+    # ------------------------------------------------------------------
+    # 5b. Persistence hook — runs only when tenant context is provided.
+    #     Any failure is caught here, logged with context, and swallowed
+    #     so the caller always receives the full KPI response.
+    # ------------------------------------------------------------------
+    if tenant_id:
+        _token = file_token or str(uuid.uuid4())
+        try:
+            from persistence import persist_classified_dataframe
+            persist_classified_dataframe(
+                df=df,
+                tenant_id=tenant_id,
+                source_id=source_id,
+                file_token=_token,
+            )
+        except Exception as _exc:
+            logger.error(
+                "Persistence hook failed — response unaffected. "
+                "tenant_id=%s file_token=%s row_count=%d error=%r",
+                tenant_id, _token, total_records, _exc,
+            )
 
     # ------------------------------------------------------------------
     # 6. KPI calculations
@@ -251,4 +294,96 @@ def process_file_in_memory(file_bytes: bytes) -> dict:
         "risk_distribution":       risk_distribution,
         "preview":                 preview,
         "df_classified":           df,   # stripped before JSON response in main.py
+    }
+
+
+def process_texts_in_memory(
+    texts: list[str],
+    metadata_list: list[dict] | None = None,
+    tenant_id: str | None = None,
+    source_id: str | None = None,
+    batch_token: str | None = None,
+) -> dict:
+    """
+    Classify a list of complaint strings directly.
+
+    Used by the webhook ingest endpoint (POST /api/v1/ingest).  Shares the same
+    validation, persistence hook, and KPI logic as process_file_in_memory() so
+    that all ingestion paths are consistent.
+
+    Args:
+        texts:         List of raw complaint strings.
+        metadata_list: Optional parallel list of metadata dicts (one per text).
+        tenant_id:     Optional tenant UUID string; triggers DB persistence.
+        source_id:     Optional source UUID string.
+        batch_token:   Idempotency token for this batch; generated if not supplied.
+
+    Returns:
+        Dict with total_records, automation_rate, exception_rate,
+        and confidence_distribution (no df_classified — not needed for ingest).
+
+    Raises:
+        ValueError:   If texts is empty or classifier is not initialised.
+        RuntimeError: If the classifier has not been initialised yet.
+    """
+    if classifier.faiss_index is None:
+        raise RuntimeError(
+            "Classifier not initialised. init_ml_engine() must be called at startup."
+        )
+
+    if not texts:
+        raise ValueError("texts list must not be empty.")
+
+    df = pd.DataFrame({COLUNA_OBSERVACAO: texts})
+    if metadata_list:
+        import json
+        df["_metadata"] = [
+            json.dumps(m) if isinstance(m, dict) else "{}" for m in metadata_list
+        ]
+
+    mask_valid = df[COLUNA_OBSERVACAO].notna() & (
+        df[COLUNA_OBSERVACAO].astype(str).str.strip() != ""
+    )
+    df_valid = df[mask_valid].copy()
+    valid_texts = df_valid[COLUNA_OBSERVACAO].astype(str).tolist()
+    total_records = len(df_valid)
+
+    results = classifier.classify_batch(valid_texts)
+
+    df.loc[df_valid.index, COLUNA_CLASSIFICACAO_NOVA] = [r[COLUNA_CLASSIFICACAO_NOVA] for r in results]
+    df.loc[df_valid.index, COLUNA_SCORE_NOVA]         = [r[COLUNA_SCORE_NOVA]         for r in results]
+    df.loc[df_valid.index, COLUNA_OBSERVACAO_REF]     = [r[COLUNA_OBSERVACAO_REF]     for r in results]
+
+    if tenant_id:
+        _token = batch_token or str(uuid.uuid4())
+        try:
+            from persistence import persist_classified_dataframe
+            persist_classified_dataframe(
+                df=df,
+                tenant_id=tenant_id,
+                source_id=source_id,
+                file_token=_token,
+            )
+        except Exception as _exc:
+            logger.error(
+                "Persistence hook failed (ingest path) — response unaffected. "
+                "tenant_id=%s batch_token=%s row_count=%d error=%r",
+                tenant_id, _token, total_records, _exc,
+            )
+
+    scores = [r[COLUNA_SCORE_NOVA] for r in results]
+    high_count   = sum(1 for s in scores if s >= 0.80)
+    medium_count = sum(1 for s in scores if 0.70 <= s < 0.80)
+    low_count    = sum(1 for s in scores if s < 0.70)
+    automated_count = high_count + medium_count
+
+    return {
+        "total_records":           total_records,
+        "automation_rate":         round(automated_count / total_records, 4) if total_records else 0.0,
+        "exception_rate":          round(low_count       / total_records, 4) if total_records else 0.0,
+        "confidence_distribution": {
+            "high":   high_count,
+            "medium": medium_count,
+            "low":    low_count,
+        },
     }

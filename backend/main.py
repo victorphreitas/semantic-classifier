@@ -1,3 +1,4 @@
+import hashlib
 import os
 import uuid
 import json
@@ -6,14 +7,20 @@ from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 load_dotenv()  # reads backend/.env before any other import touches os.environ
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 
 from openai import OpenAI, AuthenticationError, APIConnectionError
 
 from api_service import init_ml_engine, process_file_in_memory
+from auth.router import router as auth_router
+from routes.ingest import router as ingest_router
+from routes.public_api import router as public_api_router
 
 # ---------------------------------------------------------------------------
 # OpenAI client — reads OPENAI_API_KEY from environment (loaded by dotenv above)
@@ -55,12 +62,17 @@ async def lifespan(app: FastAPI):
 # ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
+limiter = Limiter(key_func=get_remote_address)
+
 app = FastAPI(
-    title="Semantic AI Categorization API",
+    title="Complaint Intelligence API",
     description="Wraps the ComplaintClassifier ML engine to provide REST endpoints for the MVP dashboard.",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
+
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # ---------------------------------------------------------------------------
 # CORS — allow the Vite dev server only (localhost demo)
@@ -74,6 +86,13 @@ app.add_middleware(
 )
 
 # ---------------------------------------------------------------------------
+# Routers
+# ---------------------------------------------------------------------------
+app.include_router(auth_router)
+app.include_router(ingest_router)
+app.include_router(public_api_router)
+
+# ---------------------------------------------------------------------------
 # Health check
 # ---------------------------------------------------------------------------
 @app.get("/health")
@@ -84,16 +103,37 @@ def health_check():
 # POST /api/analyze
 # ---------------------------------------------------------------------------
 @app.post("/api/analyze")
-async def analyze(file: UploadFile = File(...)):
+async def analyze(
+    request: Request,
+    file: UploadFile = File(...),
+):
+    # Resolve optional tenant context from session cookie.
+    # When absent the endpoint runs in its original stateless mode.
+    tenant_id = None
+    session_token = request.cookies.get("session_token")
+    if session_token:
+        from auth.security import decode_session_token
+        payload = decode_session_token(session_token)
+        if payload:
+            tenant_id = payload.get("tenant_id")
+
     try:
         file_bytes = await file.read()
-        result = process_file_in_memory(file_bytes)
+
+        # Content-based token: same bytes → same token → idempotent DB writes.
+        # Using SHA-256 hex (64 chars) as the file_token / download key.
+        token = hashlib.sha256(file_bytes).hexdigest()
+
+        result = process_file_in_memory(
+            file_bytes,
+            tenant_id=tenant_id,
+            source_id=None,
+            file_token=token,
+        )
 
         # Pop the DataFrame — it must not be serialised as JSON
         df_classified = result.pop("df_classified")
 
-        # Persist the classified file for download
-        token = str(uuid.uuid4())
         output_path = os.path.join(TEMP_DIR, f"{token}.xlsx")
         df_classified.to_excel(output_path, index=False)
 
