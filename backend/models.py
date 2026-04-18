@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, DateTime, ForeignKey,
+    Boolean, CheckConstraint, Column, Date, DateTime, ForeignKey,
     Index, Integer, Numeric, SmallInteger, String, Text, UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -197,7 +197,7 @@ class ClassificationFeedback(Base):
                                      nullable=False)
     submitted_by            = Column(UUID(as_uuid=True),
                                      ForeignKey("users.id"),
-                                     nullable=False)
+                                     nullable=True)
     suggested_category_code = Column(String(255), nullable=False)
     reason                  = Column(Text)
     submitted_at            = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
@@ -205,6 +205,38 @@ class ClassificationFeedback(Base):
     __table_args__ = (
         Index("idx_cf_tenant_id", "tenant_id"),
         Index("idx_cf_classification_id", "classification_id"),
+    )
+
+
+class AnomalyScore(Base):
+    """
+    Nightly per-tenant anomaly scores per complaint category.
+
+    Written by the APScheduler batch job; read by the /api/insights/weekly view.
+    action_sentence is cached GPT-4o-mini output (one sentence in Portuguese).
+    alert_sent_at records when the email/Slack alert was dispatched (for 7-day cooldown).
+    """
+    __tablename__ = "anomaly_scores"
+
+    id               = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id        = Column(UUID(as_uuid=True),
+                              ForeignKey("organizations.id", ondelete="CASCADE"),
+                              nullable=False)
+    category_code    = Column(String(255), nullable=False)
+    # ISO week start (Monday 00:00 UTC) — cache key for action_sentence
+    week_start       = Column(Date, nullable=False)
+    computed_at      = Column(DateTime(timezone=True), nullable=False, default=datetime.utcnow)
+    z_score          = Column(Numeric(8, 4), nullable=False)
+    percent_increase = Column(Numeric(8, 4), nullable=False)
+    vol_7d           = Column(Integer, nullable=False)
+    vol_28d_daily    = Column(Numeric(10, 4), nullable=False)  # baseline daily mean
+    is_alertable     = Column(Boolean, nullable=False, default=False)
+    action_sentence  = Column(Text, nullable=True)             # cached Portuguese sentence
+    alert_sent_at    = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("idx_anomaly_tenant_id", "tenant_id"),
+        Index("idx_anomaly_tenant_category_week", "tenant_id", "category_code", "week_start"),
     )
 
 

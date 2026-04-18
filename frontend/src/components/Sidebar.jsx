@@ -2,13 +2,14 @@
 // Left navigation rail for Auris Intelligence.
 // Handles page routing, dark mode toggle, and workspace badge.
 
-import { LayoutDashboard, Upload, Clock, Settings2, Waves, Sun, Moon, Building2 } from 'lucide-react'
+import { LayoutDashboard, Upload, Clock, Settings2, Waves, Sun, Moon, Building2, Sparkles } from 'lucide-react'
 
 const NAV_ITEMS = [
   { id: 'overview',  label: 'Overview',      Icon: LayoutDashboard },
-  { id: 'analyze',   label: 'New Analysis',  Icon: Upload           },
-  { id: 'history',   label: 'History',       Icon: Clock            },
-  { id: 'settings',  label: 'Settings',      Icon: Settings2        },
+  { id: 'insights',  label: 'Insights',      Icon: Sparkles, badge: 'novo' },
+  { id: 'analyze',   label: 'Nova Análise',  Icon: Upload           },
+  { id: 'history',   label: 'Histórico',     Icon: Clock            },
+  { id: 'settings',  label: 'Configurações', Icon: Settings2        },
 ]
 
 export default function Sidebar({ currentPage, onNavigate, isDarkMode, onToggleDarkMode }) {
@@ -35,7 +36,7 @@ export default function Sidebar({ currentPage, onNavigate, isDarkMode, onToggleD
         <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-600">
           Platform
         </p>
-        {NAV_ITEMS.map(({ id, label, Icon }) => {
+        {NAV_ITEMS.map(({ id, label, Icon, badge }) => {
           const isActive = currentPage === id
           return (
             <button
@@ -55,7 +56,12 @@ export default function Sidebar({ currentPage, onNavigate, isDarkMode, onToggleD
                 ].join(' ')}
               />
               <span className="flex-1 text-left">{label}</span>
-              {id === 'analyze' && (
+              {badge && (
+                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide bg-violet-100 dark:bg-violet-900/50 text-violet-700 dark:text-violet-300">
+                  {badge}
+                </span>
+              )}
+              {id === 'analyze' && !badge && (
                 <span className="flex items-center justify-center h-4 w-4 rounded-full bg-indigo-600 text-[9px] font-bold text-white leading-none">
                   +
                 </span>

@@ -18,6 +18,7 @@ import AlertFeed        from './components/AlertFeed'
 import ROIPanel         from './components/ROIPanel'
 import HistoryPage      from './components/HistoryPage'
 import SettingsPage     from './components/SettingsPage'
+import InsightsPage     from './components/InsightsPage'
 
 // ── Demo seed data (pre-populates history on first load) ──────────
 const DEMO_HISTORY = [
@@ -298,6 +299,11 @@ export default function App() {
             history={analysisHistory}
             onViewAnalysis={handleViewAnalysis}
           />
+        )}
+
+        {/* ── Insights page ──────────────────────────────────── */}
+        {currentPage === 'insights' && (
+          <InsightsPage isDarkMode={isDarkMode} />
         )}
 
         {/* ── Settings page ──────────────────────────────────── */}
